@@ -1,7 +1,14 @@
 {%- comment -%}
-  Page loader: full-screen overlay with the store logo fading in over a black / gold / white gradient.
+  Page loader: full-screen overlay with the store logo over a black / gold gradient, and a gold ring
+  spinning around it. One "round" is two full turns of the ring.
+
   Shown once on the first page of a visit, and on every page change after that (nav links, product
-  cards, search, JS redirects, back/forward), kept up on the next page until it has loaded.
+  cards, search, JS redirects, back/forward).
+
+  It always completes at least one full round before going away, however fast the page loads. If the
+  page is still loading, it keeps going, and it only ever leaves at the end of a round (when the ring
+  has finished a full turn). The round carries on across the page change: it is timed from the click, so the ring
+  doesn't restart when the new page appears.
 
   Usage:
     {% render 'page-loader', part: 'head' %}  inside <head> (styles + early script)
@@ -11,14 +18,23 @@
   Disabled inside the theme editor.
 {%- endcomment -%}
 
+{%- comment -%} Length of one round of the ring animation, in milliseconds. {%- endcomment -%}
+{%- assign round_ms = 2000 -%}
+
 {%- unless request.design_mode -%}
   {%- if part == 'head' -%}
     <style>
+      :root {
+        /* Set on <html> by the script below. Negative when arriving on a new page, so every
+           animation continues where it was on the old page instead of restarting. */
+        --page-loader-offset: 0ms;
+      }
+
       .page-loader {
         --page-loader-black: #0a0a0a;
         --page-loader-gold: #c9a646;
-        --page-loader-gold-light: #f3e3a8;
         --page-loader-white: #ffffff;
+        --page-loader-round: {{ round_ms }}ms;
 
         position: fixed;
         inset: 0;
@@ -53,7 +69,7 @@
         visibility: visible;
         pointer-events: auto;
         transition: opacity 0.3s ease, visibility 0s linear 0s;
-        animation: page-loader-gradient 5s ease-in-out infinite;
+        animation: page-loader-gradient 5s ease-in-out var(--page-loader-offset) infinite;
       }
 
       .page-loader__mark {
@@ -67,7 +83,7 @@
         transform: scale(0.85);
       }
 
-      /* Gold ring spinning around the logo. */
+      /* Gold ring spinning around the logo. One round = two full turns, so it always leaves on a completed turn. */
       .page-loader__mark::before {
         content: '';
         position: absolute;
@@ -98,19 +114,12 @@
 
       html.page-loader-active .page-loader__mark {
         animation:
-          page-loader-logo-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.05s forwards,
-          page-loader-logo-pulse 1.8s ease-in-out 0.7s infinite;
+          page-loader-logo-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) var(--page-loader-offset) forwards,
+          page-loader-logo-pulse 1.8s ease-in-out calc(var(--page-loader-offset) + 0.6s) infinite;
       }
 
       html.page-loader-active .page-loader__mark::before {
-        animation: page-loader-spin 1s linear infinite;
-      }
-
-      /* Arriving on the new page: the logo is already showing, so don't replay the entrance. */
-      html.page-loader-arriving .page-loader__mark {
-        opacity: 1;
-        transform: none;
-        animation: page-loader-logo-pulse 1.8s ease-in-out infinite;
+        animation: page-loader-spin calc(var(--page-loader-round) / 2) linear var(--page-loader-offset) infinite;
       }
 
       @keyframes page-loader-logo-in {
@@ -150,21 +159,25 @@
       (function () {
         try {
           var root = document.documentElement;
+          var now = Date.now();
 
-          // First page of the visit (per browser tab session): play the full intro once.
+          // First page of the visit (per browser tab session): play the intro once.
           if (!sessionStorage.getItem('page-loader-seen')) {
             sessionStorage.setItem('page-loader-seen', '1');
             sessionStorage.removeItem('page-loader-pending');
-            root.classList.add('page-loader-active', 'page-loader-intro');
+            root.dataset.pageLoaderStart = String(now);
+            root.classList.add('page-loader-active');
             return;
           }
 
-          // The previous page started a navigation in the last few seconds: keep the loader up from the first paint.
+          // The previous page started a navigation recently: keep the loader up from the first paint,
+          // continuing the round from where it was when the old page went away.
           var started = Number(sessionStorage.getItem('page-loader-pending'));
           sessionStorage.removeItem('page-loader-pending');
-          if (!started || Date.now() - started > 15000) return;
-          root.classList.add('page-loader-active', 'page-loader-arriving');
+          if (!started || now - started > 30000 || now < started) return;
           root.dataset.pageLoaderStart = String(started);
+          root.style.setProperty('--page-loader-offset', -(now - started) + 'ms');
+          root.classList.add('page-loader-active');
         } catch (e) {}
       })();
     </script>
@@ -186,24 +199,37 @@
     </div>
     <script>
       (function () {
+        var ROUND_MS = {{ round_ms }};
+        // Safety limits only, for when something is genuinely broken:
+        var LOAD_TIMEOUT_MS = 15000; // the page's load event never fires (e.g. a hung third-party script)
+        var NO_NAV_TIMEOUT_MS = 10000; // a click started a navigation that never happened (e.g. a download)
+
         var root = document.documentElement;
-        var hideTimer;
+        var noNavTimer;
         var skipNextUnload = false;
 
         function show() {
-          root.classList.remove('page-loader-arriving');
+          clearTimeout(noNavTimer);
+          root.style.setProperty('--page-loader-offset', '0ms');
+          root.dataset.pageLoaderStart = String(Date.now());
           root.classList.add('page-loader-active');
-          try { sessionStorage.setItem('page-loader-pending', String(Date.now())); } catch (e) {}
-          // Safety net: if the page never changes (e.g. a download), don't trap the visitor.
-          clearTimeout(hideTimer);
-          hideTimer = setTimeout(hide, 8000);
+          try { sessionStorage.setItem('page-loader-pending', root.dataset.pageLoaderStart); } catch (e) {}
+          noNavTimer = setTimeout(hide, NO_NAV_TIMEOUT_MS);
         }
 
         function hide() {
-          clearTimeout(hideTimer);
+          clearTimeout(noNavTimer);
           root.classList.remove('page-loader-active');
-          setTimeout(function () { root.classList.remove('page-loader-arriving', 'page-loader-intro'); }, 400);
           try { sessionStorage.removeItem('page-loader-pending'); } catch (e) {}
+        }
+
+        // Leave only when the ring finishes a full turn: at the end of the first round, or of whichever round is
+        // running when the page finishes loading.
+        function hideAtEndOfRound() {
+          var start = Number(root.dataset.pageLoaderStart) || Date.now();
+          var elapsed = Date.now() - start;
+          var rounds = Math.max(1, Math.ceil(elapsed / ROUND_MS));
+          setTimeout(hide, rounds * ROUND_MS - elapsed);
         }
 
         function isPageUrl(href) {
@@ -245,21 +271,19 @@
           });
         }
 
-        // Hide once the page has loaded (capped so a slow asset can't hold it up).
-        // The first-visit intro stays up long enough for the logo animation to play.
-        // Minimum time on screen, so fast pages don't make the loader feel skipped:
-        //   INTRO_MS - first page of a visit, counted from when the page started showing.
-        //   NAV_MS   - every page change, counted from the click (time on the old page counts too).
-        var INTRO_MS = 2000;
-        var NAV_MS = 1500;
+        // On a page that opened with the loader up: wait for the page to finish loading, then leave at
+        // the end of the current round (always at least one full round).
         if (root.classList.contains('page-loader-active')) {
-          var isIntro = root.classList.contains('page-loader-intro');
-          var shownAt = Number(root.dataset.pageLoaderStart) || Date.now();
-          var minVisible = isIntro ? INTRO_MS : NAV_MS;
-          var cap = setTimeout(hide, Math.max(minVisible, Date.now() - shownAt) + 2500);
+          var done = false;
+          var finish = function () {
+            if (done) return;
+            done = true;
+            hideAtEndOfRound();
+          };
+          var loadTimeout = setTimeout(finish, LOAD_TIMEOUT_MS);
           window.addEventListener('load', function () {
-            clearTimeout(cap);
-            setTimeout(hide, Math.max(150, minVisible - (Date.now() - shownAt)));
+            clearTimeout(loadTimeout);
+            finish();
           });
         }
 
