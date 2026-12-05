@@ -164,6 +164,7 @@
           sessionStorage.removeItem('page-loader-pending');
           if (!started || Date.now() - started > 15000) return;
           root.classList.add('page-loader-active', 'page-loader-arriving');
+          root.dataset.pageLoaderStart = String(started);
         } catch (e) {}
       })();
     </script>
@@ -246,11 +247,16 @@
 
         // Hide once the page has loaded (capped so a slow asset can't hold it up).
         // The first-visit intro stays up long enough for the logo animation to play.
+        // Minimum time on screen, so fast pages don't make the loader feel skipped:
+        //   INTRO_MS - first page of a visit, counted from when the page started showing.
+        //   NAV_MS   - every page change, counted from the click (time on the old page counts too).
+        var INTRO_MS = 2000;
+        var NAV_MS = 1500;
         if (root.classList.contains('page-loader-active')) {
           var isIntro = root.classList.contains('page-loader-intro');
-          var shownAt = Date.now();
-          var minVisible = isIntro ? 1400 : 150;
-          var cap = setTimeout(hide, isIntro ? 4000 : 2500);
+          var shownAt = Number(root.dataset.pageLoaderStart) || Date.now();
+          var minVisible = isIntro ? INTRO_MS : NAV_MS;
+          var cap = setTimeout(hide, Math.max(minVisible, Date.now() - shownAt) + 2500);
           window.addEventListener('load', function () {
             clearTimeout(cap);
             setTimeout(hide, Math.max(150, minVisible - (Date.now() - shownAt)));
