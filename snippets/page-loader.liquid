@@ -1,0 +1,267 @@
+{%- comment -%}
+  Page loader: full-screen overlay with the store logo fading in over a black / gold / white gradient.
+  Shown once on the first page of a visit, and on every page change after that (nav links, product
+  cards, search, JS redirects, back/forward), kept up on the next page until it has loaded.
+
+  Usage:
+    {% render 'page-loader', part: 'head' %}  inside <head> (styles + early script)
+    {% render 'page-loader', part: 'body' %}  first thing inside <body> (markup + navigation detection)
+
+  Links can opt out with a data-no-loader attribute.
+  Disabled inside the theme editor.
+{%- endcomment -%}
+
+{%- unless request.design_mode -%}
+  {%- if part == 'head' -%}
+    <style>
+      .page-loader {
+        --page-loader-black: #0a0a0a;
+        --page-loader-gold: #c9a646;
+        --page-loader-gold-light: #f3e3a8;
+        --page-loader-white: #ffffff;
+
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background:
+          radial-gradient(circle at 50% 50%, rgb(201 166 70 / 0.18) 0, rgb(201 166 70 / 0.06) 22%, rgb(10 10 10 / 0) 50%),
+          linear-gradient(
+            120deg,
+            var(--page-loader-black) 0%,
+            #121009 22%,
+            #2a2210 38%,
+            #5c4a1c 48%,
+            #8a7030 52%,
+            #5c4a1c 56%,
+            #2a2210 66%,
+            #121009 80%,
+            var(--page-loader-black) 100%
+          );
+        background-size: 100% 100%, 300% 300%;
+        background-position: center, 0% 50%;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+      }
+
+      html.page-loader-active .page-loader {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transition: opacity 0.3s ease, visibility 0s linear 0s;
+        animation: page-loader-gradient 5s ease-in-out infinite;
+      }
+
+      .page-loader__mark {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: min(200px, 48vw);
+        aspect-ratio: 1;
+        opacity: 0;
+        transform: scale(0.85);
+      }
+
+      /* Gold ring spinning around the logo. */
+      .page-loader__mark::before {
+        content: '';
+        position: absolute;
+        inset: -14px;
+        border-radius: 50%;
+        border: 2px solid rgb(201 166 70 / 0.15);
+        border-top-color: var(--page-loader-gold);
+        border-right-color: rgb(201 166 70 / 0.45);
+      }
+
+      .page-loader__logo {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        border-radius: 50%;
+        background: var(--page-loader-white);
+        box-shadow: 0 0 40px rgb(201 166 70 / 0.25), 0 0 0 2px var(--page-loader-gold);
+      }
+
+      .page-loader__name {
+        color: var(--page-loader-gold);
+        font-size: clamp(1.25rem, 4vw, 2rem);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-align: center;
+      }
+
+      html.page-loader-active .page-loader__mark {
+        animation:
+          page-loader-logo-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.05s forwards,
+          page-loader-logo-pulse 1.8s ease-in-out 0.7s infinite;
+      }
+
+      html.page-loader-active .page-loader__mark::before {
+        animation: page-loader-spin 1s linear infinite;
+      }
+
+      /* Arriving on the new page: the logo is already showing, so don't replay the entrance. */
+      html.page-loader-arriving .page-loader__mark {
+        opacity: 1;
+        transform: none;
+        animation: page-loader-logo-pulse 1.8s ease-in-out infinite;
+      }
+
+      @keyframes page-loader-logo-in {
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @keyframes page-loader-logo-pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.04); }
+      }
+
+      @keyframes page-loader-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes page-loader-gradient {
+        0%, 100% { background-position: center, 0% 50%; }
+        50% { background-position: center, 100% 50%; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html.page-loader-active .page-loader,
+        html.page-loader-active .page-loader__mark,
+        html.page-loader-active .page-loader__mark::before {
+          animation: none;
+        }
+        html.page-loader-active .page-loader__mark {
+          opacity: 1;
+          transform: none;
+        }
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+
+          // First page of the visit (per browser tab session): play the full intro once.
+          if (!sessionStorage.getItem('page-loader-seen')) {
+            sessionStorage.setItem('page-loader-seen', '1');
+            sessionStorage.removeItem('page-loader-pending');
+            root.classList.add('page-loader-active', 'page-loader-intro');
+            return;
+          }
+
+          // The previous page started a navigation in the last few seconds: keep the loader up from the first paint.
+          var started = Number(sessionStorage.getItem('page-loader-pending'));
+          sessionStorage.removeItem('page-loader-pending');
+          if (!started || Date.now() - started > 15000) return;
+          root.classList.add('page-loader-active', 'page-loader-arriving');
+        } catch (e) {}
+      })();
+    </script>
+  {%- elsif part == 'body' -%}
+    <div class="page-loader" aria-hidden="true">
+      <div class="page-loader__mark">
+        {%- if settings.logo != blank -%}
+          <img
+            class="page-loader__logo"
+            src="{{ settings.logo | image_url: width: 400 }}"
+            alt=""
+            width="200"
+            height="200"
+          >
+        {%- else -%}
+          <span class="page-loader__name">{{ shop.name }}</span>
+        {%- endif -%}
+      </div>
+    </div>
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var hideTimer;
+        var skipNextUnload = false;
+
+        function show() {
+          root.classList.remove('page-loader-arriving');
+          root.classList.add('page-loader-active');
+          try { sessionStorage.setItem('page-loader-pending', String(Date.now())); } catch (e) {}
+          // Safety net: if the page never changes (e.g. a download), don't trap the visitor.
+          clearTimeout(hideTimer);
+          hideTimer = setTimeout(hide, 8000);
+        }
+
+        function hide() {
+          clearTimeout(hideTimer);
+          root.classList.remove('page-loader-active');
+          setTimeout(function () { root.classList.remove('page-loader-arriving', 'page-loader-intro'); }, 400);
+          try { sessionStorage.removeItem('page-loader-pending'); } catch (e) {}
+        }
+
+        function isPageUrl(href) {
+          var url;
+          try { url = new URL(href, location.href); } catch (e) { return false; }
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+          if (url.origin !== location.origin) return false;
+          // Same page, only the #hash changes: no page change.
+          if (url.pathname === location.pathname && url.search === location.search && url.hash) return false;
+          return true;
+        }
+
+        // Links that must never show the loader: opt-outs, downloads, mailto:/tel:.
+        document.addEventListener('click', function (event) {
+          var link = event.target.closest && event.target.closest('a[href]');
+          if (!link) return;
+          if (link.hasAttribute('data-no-loader') || link.hasAttribute('download') || !/^https?:/.test(link.protocol)) {
+            skipNextUnload = true;
+            setTimeout(function () { skipNextUnload = false; }, 1000);
+          }
+        }, true);
+
+        if (window.navigation && 'addEventListener' in window.navigation) {
+          // Navigation API (where supported): fires for every page change,
+          // whether it comes from a link, a form, or a script setting window.location.
+          window.navigation.addEventListener('navigate', function (event) {
+            if (skipNextUnload) return;
+            if (event.hashChange || event.downloadRequest) return;
+            if (event.destination.sameDocument) return; // history.pushState / replaceState (filters, variant picker)
+            if (!isPageUrl(event.destination.url)) return;
+            show();
+          });
+          // If something cancels the navigation (or it fails), take the loader down.
+          window.navigation.addEventListener('navigateerror', hide);
+        } else {
+          // Older browsers: the page is about to be left, whatever triggered it.
+          window.addEventListener('beforeunload', function () {
+            if (!skipNextUnload) show();
+          });
+        }
+
+        // Hide once the page has loaded (capped so a slow asset can't hold it up).
+        // The first-visit intro stays up long enough for the logo animation to play.
+        if (root.classList.contains('page-loader-active')) {
+          var isIntro = root.classList.contains('page-loader-intro');
+          var shownAt = Date.now();
+          var minVisible = isIntro ? 1400 : 150;
+          var cap = setTimeout(hide, isIntro ? 4000 : 2500);
+          window.addEventListener('load', function () {
+            clearTimeout(cap);
+            setTimeout(hide, Math.max(150, minVisible - (Date.now() - shownAt)));
+          });
+        }
+
+        // Coming back via the back/forward cache restores the old page with the loader still up.
+        window.addEventListener('pageshow', function (event) {
+          if (event.persisted) hide();
+        });
+      })();
+    </script>
+  {%- endif -%}
+{%- endunless -%}

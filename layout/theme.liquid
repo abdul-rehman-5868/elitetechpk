@@ -35,6 +35,7 @@
       >
     {% endif %}
 
+    {%- render 'page-loader', part: 'head' -%}
     {%- render 'meta-tags' -%}
     {%- render 'stylesheets' -%}
     {%- render 'fonts' -%}
@@ -50,6 +51,7 @@
   </head>
 
   <body class="page-width-{{ settings.page_width }} card-hover-effect-{{ settings.card_hover_effect }} template-{{ template.name }}">
+    {%- render 'page-loader', part: 'body' -%}
 
     <div class="page-wrapper">
       <div id="header-group">
