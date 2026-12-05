@@ -5,10 +5,10 @@
   Shown once on the first page of a visit, and on every page change after that (nav links, product
   cards, search, JS redirects, back/forward).
 
-  It always completes at least one full round before going away, however fast the page loads. If the
-  page is still loading, it keeps going, and it only ever leaves at the end of a round (when the ring
-  has finished a full turn). The round carries on across the page change: it is timed from the click, so the ring
-  doesn't restart when the new page appears.
+  After every page change it stays on the NEW page for at least one full round, however fast or slow
+  the page change was. If the page is still loading, it keeps going, and it only ever leaves when the
+  ring has finished a full turn. The spin carries on across the page change (timed from the click), so
+  the ring doesn't restart when the new page appears.
 
   Usage:
     {% render 'page-loader', part: 'head' %}  inside <head> (styles + early script)
@@ -166,6 +166,7 @@
             sessionStorage.setItem('page-loader-seen', '1');
             sessionStorage.removeItem('page-loader-pending');
             root.dataset.pageLoaderStart = String(now);
+            root.dataset.pageLoaderShownAt = String(now);
             root.classList.add('page-loader-active');
             return;
           }
@@ -176,6 +177,7 @@
           sessionStorage.removeItem('page-loader-pending');
           if (!started || now - started > 30000 || now < started) return;
           root.dataset.pageLoaderStart = String(started);
+          root.dataset.pageLoaderShownAt = String(now);
           root.style.setProperty('--page-loader-offset', -(now - started) + 'ms');
           root.classList.add('page-loader-active');
         } catch (e) {}
@@ -223,13 +225,19 @@
           try { sessionStorage.removeItem('page-loader-pending'); } catch (e) {}
         }
 
-        // Leave only when the ring finishes a full turn: at the end of the first round, or of whichever round is
-        // running when the page finishes loading.
+        // Leave only when both are true:
+        //   - the loader has been on screen on THIS page for at least one full round, however long the
+        //     old page took to get here, so it is always seen after the page changes;
+        //   - the page has finished loading.
+        // Then wait for the ring to finish its current turn, so it never cuts off mid-spin.
         function hideAtEndOfRound() {
-          var start = Number(root.dataset.pageLoaderStart) || Date.now();
-          var elapsed = Date.now() - start;
-          var rounds = Math.max(1, Math.ceil(elapsed / ROUND_MS));
-          setTimeout(hide, rounds * ROUND_MS - elapsed);
+          var now = Date.now();
+          var start = Number(root.dataset.pageLoaderStart) || now;
+          var shownAt = Number(root.dataset.pageLoaderShownAt) || now;
+          var earliest = Math.max(now, shownAt + ROUND_MS);
+          var turnMs = ROUND_MS / 2; // the ring makes two turns per round (see the CSS)
+          var turns = Math.ceil((earliest - start) / turnMs);
+          setTimeout(hide, start + turns * turnMs - now);
         }
 
         function isPageUrl(href) {
